@@ -45,7 +45,7 @@ export default function RootLayout({ children }) {
         <header className="topbar">
           <a href="https://arok.ai" className="topbar-logo" aria-label="AROK — arok.ai">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="https://arok.ai/wp-content/uploads/2026/07/orb-128.png" alt="AROK" width={44} height={44} />
+            <img src={`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/arok-icon-128.png`} alt="AROK" width={44} height={44} />
           </a>
           <Link href="/" className="brand">
             <span>NEXUS</span>
