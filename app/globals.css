@@ -70,7 +70,7 @@ a { color: inherit; text-decoration: none; }
   font-weight: 500;
   letter-spacing: .06em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: #6ee7b7; /* the original NEXUS green, kept when the theme moved to clay */
 }
 
 .topbar nav { justify-self: end; display: flex; gap: 22px; }
