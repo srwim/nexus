@@ -58,6 +58,9 @@ jobs:
           NEWSLETTER_THEME: ${{ inputs.theme }}
           SPONSY_API_KEY: ${{ secrets.SPONSY_API_KEY }}
           SPONSY_PUBLICATION_ID: ${{ secrets.SPONSY_PUBLICATION_ID }}
+          # Reads the day's campaigns sold through the sponsor portal (Orrery,
+          # /app/sponsors shows the key). Without it, sold campaigns don't run.
+          ORRERY_FEED_KEY: ${{ secrets.ORRERY_FEED_KEY }}
       # Uploaded BEFORE the gate so there is something concrete to read when the
       # approval request arrives.
       - name: Upload brief for review
@@ -100,6 +103,7 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           SPONSY_API_KEY: ${{ secrets.SPONSY_API_KEY }}
           SPONSY_PUBLICATION_ID: ${{ secrets.SPONSY_PUBLICATION_ID }}
+          ORRERY_FEED_KEY: ${{ secrets.ORRERY_FEED_KEY }}
           HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
           HUBSPOT_LIST_ID: ${{ secrets.HUBSPOT_LIST_ID }}
           # The publication's own address. A secret because nexus.config.json is

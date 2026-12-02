@@ -7,6 +7,7 @@ import { TOPICS, leaguesBySport } from "@/lib/topics";
 import { COUNTRIES } from "@/lib/foreign";
 import { submitSubscription } from "@/lib/hubspotForm";
 import { SignupForm } from "@/components/SignupForm";
+import { SuggestForm } from "@/components/SuggestForm";
 import { ConsentCheckbox, RETURNING_NOTE } from "@/components/ConsentCheckbox";
 
 function Stars({ value, onChange }) {
@@ -363,6 +364,8 @@ export default function SettingsPage() {
 
       {/* Public subscribe box — same HubSpot form as the Feed/Brief pages. */}
       <SignupForm />
+
+      <SuggestForm />
 
       {admin ? (
         <div className="card">

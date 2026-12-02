@@ -44,10 +44,17 @@ export default function PrivacyPage() {
           the page you were on. We keep this so we can show your subscription was opted into, which is
           something we are required to be able to demonstrate.
         </li>
+        <li>
+          <b>Suggestions you send</b> from the Settings page: the feed, country or source, and your note
+          if you add one. We don&apos;t ask who you are. To stop abuse, our Cloudflare service keeps a
+          one-way scrambled form of your network address for a day, never the address itself. Suggestions
+          are deleted once they are emailed to the editor, within a day.
+        </li>
       </ul>
       <p>
         Until you press <b>Apply to my email</b> or subscribe, your settings stay in your own browser
-        and are never sent to us. Reading the site sends us nothing.
+        and are never sent to us. Reading the site sends us nothing; a suggestion is sent only when you
+        press <b>Suggest</b>.
       </p>
 
       <h2>Our legal basis</h2>

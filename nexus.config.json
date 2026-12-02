@@ -26,7 +26,9 @@
   },
   "newsletter": {
     "from": "NEXUS <brief@arok.ai>",
-    "unsubscribeUrl": "",
+    "unsubscribeUrl": "https://arok.ai/nexus/unsubscribe",
+    "sponsorUrl": "https://orrery.arok.ai/s/nexus",
+    "sponsorFeed": "https://orrery.arok.ai/v1/nexus/sponsors",
     "postalAddress": "Consolidated Technologies LLC · 425 S 1000 E, 512C · Salt Lake City, UT 84102"
   },
   "theme": "dark",

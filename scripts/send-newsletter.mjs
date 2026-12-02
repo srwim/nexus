@@ -6,10 +6,10 @@ import { fetchPublishedData, digestFromData } from "../lib/publishedDigest.js";
 import { getLocalNews, getWeather } from "../lib/digest.js";
 import { prefsSignature } from "../lib/prefsPayload.js";
 import { PLACEMENTS, resolveSponsors, describeSponsors } from "../lib/sponsors.js";
-import { renderEmailHtml } from "../lib/email.js";
+import { renderEmailHtml, renderEmailText } from "../lib/email.js";
 import { mergeRecipients } from "../lib/recipients.js";
 import { inSendWindow, skipMessage } from "../lib/sendWindow.js";
-import { postSlack, fetchSponsors, hubspotRecipients, uploadToDrive } from "./integrations.mjs";
+import { postSlack, fetchSponsors, fetchOrrery, hubspotRecipients, uploadToDrive } from "./integrations.mjs";
 
 const config = JSON.parse(await readFile(new URL("../nexus.config.json", import.meta.url), "utf8"));
 const sponsorData = await readFile(new URL("../sponsors.json", import.meta.url), "utf8")
@@ -87,6 +87,7 @@ const sponsors = hasAd(prebuilt?.sponsors)
   : await resolveSponsors(sponsorData, denverDate, {
       trackBase: config.localNewsProxy,
       fetchSponsy: fetchSponsors,
+      fetchOrrery: (d) => fetchOrrery(d, config.newsletter?.sponsorFeed),
       debug: dryRun,
     });
 
@@ -99,14 +100,16 @@ const defaultTheme =
 console.log("Sponsors:", describeSponsors(sponsors));
 
 // Per-recipient one-click unsubscribe link, signed so it can't be forged.
-// The worker verifies the same HMAC using HUBSPOT_TOKEN. Falls back to a mailto
-// if the worker URL or token isn't set.
-const workerBase = (config.localNewsProxy || "").replace(/\/+$/, "");
+// The worker verifies the same HMAC using HUBSPOT_TOKEN. It is served on the
+// public domain (newsletter.unsubscribeUrl, a Cloudflare route on arok.ai to the
+// worker) so no dev workers.dev host ever appears in mail or headers. Falls back
+// to a mailto if the URL or token isn't set.
+const unsubBase = (config.newsletter?.unsubscribeUrl || "").replace(/\/+$/, "");
 const signKey = process.env.HUBSPOT_TOKEN || "";
 function unsubscribeFor(email) {
-  if (!workerBase || !signKey) return config.newsletter?.unsubscribeUrl || "mailto:unsubscribe@arok.ai";
+  if (!unsubBase || !signKey) return "mailto:unsubscribe@arok.ai?subject=Unsubscribe%20from%20NEXUS";
   const t = createHmac("sha256", signKey).update(email.toLowerCase()).digest("hex");
-  return `${workerBase}/unsubscribe?e=${encodeURIComponent(email)}&t=${t}`;
+  return `${unsubBase}?e=${encodeURIComponent(email)}&t=${t}`;
 }
 
 // ---- Email via Resend ----
@@ -299,6 +302,14 @@ if (dryRun) {
       sponsors,
       theme,
       siteUrl: config.siteUrl,
+      sponsorUrl: config.newsletter?.sponsorUrl,
+      unsubscribeUrl,
+      postalAddress: config.newsletter?.postalAddress,
+    });
+    const text = renderEmailText(brief, {
+      sponsors,
+      siteUrl: config.siteUrl,
+      sponsorUrl: config.newsletter?.sponsorUrl,
       unsubscribeUrl,
       postalAddress: config.newsletter?.postalAddress,
     });
@@ -312,7 +323,7 @@ if (dryRun) {
     // The subject follows each reader's own brief, not the publication's.
     const result = await deliver(
       to,
-      { from, to: [to], subject: `Your Daily Brief: ${brief.dateLabel}`, html, headers },
+      { from, to: [to], subject: `Your Daily Brief: ${brief.dateLabel}`, html, text, headers },
       `nexus-${denverDate}-${to}`
     );
 
@@ -347,6 +358,6 @@ if (dryRun) {
 console.log("Slack:", await postSlack(digest, config));
 console.log(
   "Drive:",
-  await uploadToDrive(renderEmailHtml(digest, { sponsors, theme: defaultTheme, siteUrl: config.siteUrl }), digest)
+  await uploadToDrive(renderEmailHtml(digest, { sponsors, theme: defaultTheme, siteUrl: config.siteUrl, sponsorUrl: config.newsletter?.sponsorUrl }), digest)
 );
 console.log("Newsletter run complete.");

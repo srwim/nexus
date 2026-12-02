@@ -362,3 +362,27 @@ export async function uploadToDrive(html, digest) {
 function b64url(s) {
   return Buffer.from(s).toString("base64url");
 }
+
+// Today's campaigns sold through the sponsor portal (Orrery). feedUrl is public
+// config; the key is a secret (ORRERY_FEED_KEY) because this repo is public and
+// the feed shows campaigns before they run. Failing loudly matters: a paid
+// campaign that silently doesn't run is money taken for nothing.
+export async function fetchOrrery(date, feedUrl) {
+  const key = process.env.ORRERY_FEED_KEY;
+  if (!feedUrl) return null;
+  if (!key) {
+    console.warn("⚠ Orrery sponsors: ORRERY_FEED_KEY is not set, so sold campaigns are NOT in this brief.");
+    return null;
+  }
+  try {
+    const res = await fetch(`${feedUrl}?key=${encodeURIComponent(key)}&date=${date}`, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) {
+      console.warn(`⚠ Orrery sponsors: HTTP ${res.status}; sold campaigns are NOT in this brief.`);
+      return null;
+    }
+    return await res.json();
+  } catch (e) {
+    console.warn(`⚠ Orrery sponsors: ${e?.message || "unreachable"}; sold campaigns are NOT in this brief.`);
+    return null;
+  }
+}

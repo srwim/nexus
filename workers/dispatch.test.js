@@ -56,7 +56,7 @@ test("every firing builds the site, at any hour of the day", async () => {
 
 test("in summer, 10:15 UTC is 4:15 AM Denver: site build plus the brief", async () => {
   const results = await fire("2026-09-28T10:15:00Z");
-  assert.deepEqual(results, ["dispatched", "dispatched"]);
+  assert.deepEqual(results, ["dispatched", "dispatched", "off"], "the third job is the suggestions digest, off without its KV binding");
   assert.deepEqual(urls(), [BRIEF, SITE].sort());
   for (const c of calls) assert.deepEqual(JSON.parse(c.body), { ref: "main" });
 });
@@ -104,7 +104,7 @@ test("without a token it does nothing and says so, leaving GitHub's schedule in 
   console.warn = (...a) => warnings.push(a.join(" "));
   try {
     const results = await fire("2026-09-28T10:15:00Z", {});
-    assert.deepEqual(results, ["skipped: no token", "skipped: no token"]);
+    assert.deepEqual(results, ["skipped: no token", "skipped: no token", "off"]);
   } finally {
     console.warn = realWarn;
   }
@@ -133,7 +133,7 @@ test("a network failure is contained rather than crashing the scheduled event", 
   const realWarn = console.warn;
   console.warn = () => {};
   try {
-    assert.deepEqual(await fire("2026-09-28T10:15:00Z"), ["failed: network", "failed: network"]);
+    assert.deepEqual(await fire("2026-09-28T10:15:00Z"), ["failed: network", "failed: network", "off"]);
   } finally {
     console.warn = realWarn;
   }

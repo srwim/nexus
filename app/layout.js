@@ -71,6 +71,9 @@ export default function RootLayout({ children }) {
               <Link href="/privacy">Privacy Policy</Link>
             </span>
             <span>
+              <Link href="/settings#suggest">Suggest a source</Link>
+            </span>
+            <span>
               Designed by{" "}
               <a href="http://sol-tek.us/" target="_blank" rel="noopener noreferrer">Sol-Tek</a>
             </span>

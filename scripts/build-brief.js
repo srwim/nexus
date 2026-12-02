@@ -9,9 +9,10 @@
 // decision is made, frozen, and inspectable before anything is mailed.
 import { readFile, writeFile } from "node:fs/promises";
 import { buildPublishedDigest } from "../lib/publishedDigest.js";
+import { getWeather } from "../lib/weather.js";
 import { renderEmailHtml } from "../lib/email.js";
 import { resolveSponsors, describeSponsors } from "../lib/sponsors.js";
-import { fetchSponsors } from "./integrations.mjs";
+import { fetchSponsors, fetchOrrery } from "./integrations.mjs";
 import { inSendWindow, skipMessage } from "../lib/sendWindow.js";
 
 const config = JSON.parse(await readFile(new URL("../nexus.config.json", import.meta.url), "utf8"));
@@ -38,11 +39,18 @@ const theme =
 
 const denverDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(new Date());
 const digest = await buildPublishedDigest(prefs, config.siteUrl);
+// Weather is fetched here, at build time, not read from the published
+// weather.json: that file is only as fresh as the last site build, which is how
+// a brief landing near noon led with "Overnight".
+const fresh = await getWeather(config.zip);
+const wx = digest.sections.find((s) => s.type === "weather");
+if (wx && (fresh.local || fresh.alerts.length)) wx.weather = fresh;
 // Same resolver the send uses. Calling the Sponsy fetcher directly here is what
 // silently emptied every placement; see lib/sponsors.js.
 const sponsors = await resolveSponsors(sponsorData, denverDate, {
   trackBase: config.localNewsProxy,
   fetchSponsy: fetchSponsors,
+  fetchOrrery: (d) => fetchOrrery(d, config.newsletter?.sponsorFeed),
 });
 
 await writeFile(
@@ -51,7 +59,7 @@ await writeFile(
 );
 await writeFile(
   new URL("../brief.html", import.meta.url),
-  renderEmailHtml(digest, { sponsors, theme, siteUrl: config.siteUrl })
+  renderEmailHtml(digest, { sponsors, theme, siteUrl: config.siteUrl, sponsorUrl: config.newsletter?.sponsorUrl })
 );
 
 const items = digest.sections.reduce((n, s) => n + (s.items?.length || 0), 0);
