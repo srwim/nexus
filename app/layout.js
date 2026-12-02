@@ -1,5 +1,6 @@
 import "./globals.css";
 import Link from "next/link";
+import Script from "next/script";
 import { RATING_BASIS, CHECKED } from "@/lib/sources";
 
 // The site is published to two hosts (arok.ai/nexus and srwim.github.io/nexus)
@@ -70,15 +71,12 @@ export default function RootLayout({ children }) {
             <span>
               <Link href="/privacy">Privacy Policy</Link>
             </span>
-            <span>
-              Designed by{" "}
-              <a href="http://sol-tek.us/" target="_blank" rel="noopener noreferrer">Sol-Tek</a>
-            </span>
-            <span>
-              Copyright © <a href="https://arok.ai">Arok.ai</a> {new Date().getFullYear()}
-            </span>
           </div>
         </footer>
+        {/* Shared arok.ai footer (shadow DOM, so site CSS doesn't reach it). current and an
+            absolute data-src keep it right on the github.io mirror too. */}
+        <arok-footer current="Nexus" data-src="https://arok.ai/wp-json/arok-footer/v1/projects"></arok-footer>
+        <Script src="https://arok.ai/wp-content/plugins/arok-footer/assets/arok-footer.js" />
       </body>
     </html>
   );
