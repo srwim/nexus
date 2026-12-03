@@ -7,7 +7,7 @@
     {
       "id": "sol-tek",
       "house": true,
-      "placements": ["top", "primary", "footer"],
+      "placements": ["primary", "footer"],
       "title": "Sol-Tek",
       "cta": "",
       "body": "",

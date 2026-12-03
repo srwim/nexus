@@ -53,6 +53,17 @@
 //        Denver firing also sends the brief. One trigger because the Free plan
 //        allows five per account across all workers.
 
+// READER SUGGESTIONS (/suggest route and a daily digest):
+//   The Settings page has a box where readers suggest feeds, countries and
+//   sources. Submissions are kept in Workers KV and emailed to you at most once
+//   a day, grouped and de-duplicated, at the first cron firing after 8 AM Denver
+//   (nothing is sent on a day with no suggestions). To enable:
+//     a. Workers & Pages → KV → create a namespace (any name), then Worker →
+//        Settings → Bindings → add a KV binding named  SUGGESTIONS  to it.
+//     b. Worker → Settings → Variables and Secrets → add  SUGGEST_TO  (the
+//        address that gets the digest). Uses RESEND_API_KEY and NEWSLETTER_FROM.
+//   Without the binding the box says suggestions aren't open yet.
+
 export default {
   // Cloudflare cron entry point: ONE trigger, SCHEDULE, does both jobs. The
   // Workers Free plan allows five cron triggers per account, shared by every
@@ -67,6 +78,7 @@ export default {
     const now = new Date(event.scheduledTime);
     ctx.waitUntil(dispatchWorkflow(env, "site.yml", "site"));
     ctx.waitUntil(dispatchNewsletter(env, now));
+    ctx.waitUntil(sendSuggestionDigest(env, now).catch((e) => console.log(`suggestions digest: ${e?.message || e}`)));
   },
 
   async fetch(request, env) {
@@ -85,6 +97,9 @@ export default {
     }
     if (url.pathname.replace(/\/+$/, "").endsWith("/c")) {
       return handleClick(url, env);
+    }
+    if (url.pathname.replace(/\/+$/, "").endsWith("/suggest")) {
+      return handleSuggest(request, env);
     }
 
     const cors = {
@@ -797,3 +812,173 @@ function page(msg, status) {
 //     title: a.title || "", link: a.link || "", source: a.source_id || "",
 //     date: a.pubDate || null, summary: a.description || "",
 //   }));
+
+// ── Reader suggestions ───────────────────────────────────────────────────────
+// A reader suggests a feed, a country or a source from the Settings page. Each
+// distinct suggestion is one KV entry ("s:<kind>:<hash>"); asking again for the
+// same thing raises its count rather than adding a row, so the digest reads
+// "Le Monde, asked 3 times" instead of three lines. Nothing about the person is
+// kept: no email, and the rate limit keys on a daily hash of the IP address.
+export const SUGGEST_KINDS = { feed: "Feeds", country: "Countries", source: "Sources" };
+const SUGGEST_PER_IP_PER_DAY = 10;
+const SUGGEST_MAX_PENDING = 300; // a full box refuses new entries until the next digest empties it
+const SUGGEST_NOTES_KEPT = 5;
+
+const tidy = (v, max) =>
+  String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+const sha = async (text) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+function denverParts(now) {
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", hourCycle: "h23" });
+  const p = Object.fromEntries(f.formatToParts(now).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+}
+
+// The same suggestion, however it was typed: case and spacing for names, and
+// for feeds the address without scheme, "www." or a trailing slash.
+export function suggestionKey(kind, value) {
+  if (kind !== "feed") return value.toLowerCase();
+  const u = new URL(value);
+  return `${u.hostname.replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "")}${u.search}`.toLowerCase();
+}
+
+export async function handleSuggest(request, env, now = new Date()) {
+  const cors = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Content-Type": "application/json",
+  };
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
+  if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+  if (request.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
+  if (!env.SUGGESTIONS) return json({ ok: false, error: "Suggestions aren't open yet." }, 503);
+
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Send JSON." }, 400);
+  }
+  // Honeypot: a field people never see. Bots fill it; they get a cheerful
+  // success and nothing is stored.
+  if (tidy(body.website, 200)) return json({ ok: true });
+
+  const kind = String(body.kind || "");
+  const value = tidy(body.value, 200);
+  const note = tidy(body.note, 300);
+  if (!SUGGEST_KINDS[kind]) return json({ ok: false, error: "Choose a feed, a country or a source." }, 400);
+  if (value.length < 2) return json({ ok: false, error: "Tell us what to add." }, 400);
+  if (/[<>]/.test(value + note)) return json({ ok: false, error: "Leave out < and >." }, 400);
+  if (kind === "feed") {
+    let u = null;
+    try { u = new URL(value); } catch { u = null; }
+    if (!u || !/^https?:$/.test(u.protocol) || !u.hostname.includes(".")) {
+      return json({ ok: false, error: "A feed needs its full address, starting with https://" }, 400);
+    }
+  }
+
+  const { date } = denverParts(now);
+  const ip = request.headers.get("CF-Connecting-IP") || "";
+  const rl = `rl:${(await sha(`${date}:${ip}`)).slice(0, 32)}`;
+  const tries = Number((await env.SUGGESTIONS.get(rl)) || 0);
+  if (tries >= SUGGEST_PER_IP_PER_DAY) return json({ ok: false, error: "That's plenty for today. Thanks!" }, 429);
+  await env.SUGGESTIONS.put(rl, String(tries + 1), { expirationTtl: 60 * 60 * 26 });
+
+  const key = `s:${kind}:${(await sha(suggestionKey(kind, value))).slice(0, 32)}`;
+  const iso = now.toISOString();
+  const had = await env.SUGGESTIONS.get(key, "json");
+  if (had) {
+    had.count = (had.count || 1) + 1;
+    had.last = iso;
+    if (note && had.notes.length < SUGGEST_NOTES_KEPT && !had.notes.includes(note)) had.notes.push(note);
+    await env.SUGGESTIONS.put(key, JSON.stringify(had));
+    return json({ ok: true });
+  }
+  const pending = await env.SUGGESTIONS.list({ prefix: "s:", limit: SUGGEST_MAX_PENDING });
+  if (pending.keys.length >= SUGGEST_MAX_PENDING) {
+    return json({ ok: false, error: "The suggestion box is full until tomorrow. Try again then." }, 503);
+  }
+  await env.SUGGESTIONS.put(key, JSON.stringify({ kind, value, notes: note ? [note] : [], count: 1, first: iso, last: iso }));
+  return json({ ok: true });
+}
+
+// What the digest says, grouped by kind and most-asked first. Exported so the
+// test can read the email exactly as it is sent.
+export function suggestionEmail(items, date) {
+  const groups = Object.keys(SUGGEST_KINDS)
+    .map((k) => [k, items.filter((i) => i.kind === k).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))])
+    .filter(([, list]) => list.length);
+  const one = { feed: "feed", country: "country", source: "source" };
+  const counts = groups.map(([k, l]) => `${l.length} ${l.length === 1 ? one[k] : SUGGEST_KINDS[k].toLowerCase()}`);
+  const subject = `NEXUS suggestions: ${counts.join(", ")}`;
+  const asked = (i) => (i.count > 1 ? `asked ${i.count} times` : "asked once");
+  const text = [
+    `Reader suggestions for NEXUS, ${date}`,
+    ...groups.flatMap(([k, list]) => [
+      "",
+      SUGGEST_KINDS[k].toUpperCase(),
+      ...list.flatMap((i) => [`- ${i.value} (${asked(i)})`, ...i.notes.map((n) => `    "${n}"`)]),
+    ]),
+    "",
+    "Add a feed in lib/topics.js or lib/foreign.js; a country in lib/foreign.js.",
+  ].join("\n");
+  const row = (i) =>
+    `<tr><td style="padding:10px 0;border-bottom:1px solid #2b2b26;vertical-align:top;">` +
+    (i.kind === "feed"
+      ? `<a href="${escapeHtml(i.value)}" style="color:#e9e5db;font-weight:600;text-decoration:none;">${escapeHtml(i.value)}</a>`
+      : `<span style="color:#e9e5db;font-weight:600;">${escapeHtml(i.value)}</span>`) +
+    i.notes.map((n) => `<div style="color:#b8b3a6;font-size:13px;margin-top:4px;">&ldquo;${escapeHtml(n)}&rdquo;</div>`).join("") +
+    `</td><td align="right" style="padding:10px 0 10px 12px;border-bottom:1px solid #2b2b26;vertical-align:top;white-space:nowrap;color:#9c988d;font-size:12px;">${asked(i)}</td></tr>`;
+  const html =
+    `<!DOCTYPE html><html><body style="margin:0;background:#0b0b0a;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">` +
+    `<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px;"><table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#141412;border:1px solid #2b2b26;border-radius:14px;"><tr><td style="padding:24px 28px;">` +
+    `<div style="color:#c07a4b;font-size:22px;font-weight:800;letter-spacing:2px;">NEXUS</div>` +
+    `<div style="color:#9c988d;font-size:13px;margin-top:4px;">Reader suggestions · ${escapeHtml(date)}</div>` +
+    groups
+      .map(([k, list]) =>
+        `<div style="margin-top:22px;font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:#c07a4b;border-bottom:2px solid #c07a4b;padding-bottom:6px;">${SUGGEST_KINDS[k]} · ${list.length}</div>` +
+        `<table width="100%" cellpadding="0" cellspacing="0">${list.map(row).join("")}</table>`)
+      .join("") +
+    `<div style="color:#6b675e;font-size:11px;margin-top:22px;">Add a feed in lib/topics.js or lib/foreign.js; a country in lib/foreign.js. Readers' notes are shown as written.</div>` +
+    `</td></tr></table></td></tr></table></body></html>`;
+  return { subject, text, html };
+}
+
+// At most one email a day: the first cron firing at or after 8 AM Denver sends
+// whatever is waiting, then clears it. No suggestions, no email.
+export async function sendSuggestionDigest(env, now = new Date()) {
+  if (!env.SUGGESTIONS || !env.RESEND_API_KEY || !env.SUGGEST_TO) return "off";
+  const { date, hour } = denverParts(now);
+  if (hour < 8) return "skipped: before 8 AM in Denver";
+  if ((await env.SUGGESTIONS.get("digest:last")) === date) return "skipped: already sent today";
+
+  const keys = [];
+  let cursor;
+  do {
+    const page = await env.SUGGESTIONS.list({ prefix: "s:", cursor });
+    keys.push(...page.keys.map((k) => k.name));
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  if (!keys.length) return "skipped: nothing waiting";
+
+  const items = (await Promise.all(keys.map((k) => env.SUGGESTIONS.get(k, "json")))).filter(Boolean);
+  const { subject, text, html } = suggestionEmail(items, date);
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+      "Idempotency-Key": `nexus-suggestions-${date}`, // a retried firing can't send the day's digest twice
+    },
+    body: JSON.stringify({ from: env.NEWSLETTER_FROM || "NEXUS <brief@arok.ai>", to: [env.SUGGEST_TO], subject, text, html }),
+  });
+  if (!res.ok && res.status !== 409) return `failed: HTTP ${res.status}`; // kept; the next firing tries again
+  await env.SUGGESTIONS.put("digest:last", date, { expirationTtl: 60 * 60 * 24 * 3 });
+  // ponytail: a suggestion repeated between the list and this delete loses that
+  // one extra count; it is a tally, not a ledger.
+  await Promise.all(keys.map((k) => env.SUGGESTIONS.delete(k)));
+  return `sent ${items.length}`;
+}

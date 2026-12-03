@@ -71,6 +71,9 @@ export default function RootLayout({ children }) {
             <span>
               <Link href="/privacy">Privacy Policy</Link>
             </span>
+            <span>
+              <Link href="/settings#suggest">Suggest a source</Link>
+            </span>
           </div>
         </footer>
         {/* Shared arok.ai footer (shadow DOM, so site CSS doesn't reach it). current and an
