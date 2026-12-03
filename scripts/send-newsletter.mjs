@@ -6,7 +6,7 @@ import { fetchPublishedData, digestFromData } from "../lib/publishedDigest.js";
 import { getLocalNews, getWeather } from "../lib/digest.js";
 import { prefsSignature } from "../lib/prefsPayload.js";
 import { PLACEMENTS, resolveSponsors, describeSponsors } from "../lib/sponsors.js";
-import { renderEmailHtml, renderEmailText } from "../lib/email.js";
+import { renderEmailHtml, renderEmailText, subjectFor } from "../lib/email.js";
 import { mergeRecipients } from "../lib/recipients.js";
 import { inSendWindow, skipMessage } from "../lib/sendWindow.js";
 import { postSlack, fetchSponsors, fetchOrrery, hubspotRecipients, uploadToDrive } from "./integrations.mjs";
@@ -323,7 +323,7 @@ if (dryRun) {
     // The subject follows each reader's own brief, not the publication's.
     const result = await deliver(
       to,
-      { from, to: [to], subject: `Your Daily Brief: ${brief.dateLabel}`, html, text, headers },
+      { from, to: [to], subject: subjectFor(brief), html, text, headers },
       `nexus-${denverDate}-${to}`
     );
 
