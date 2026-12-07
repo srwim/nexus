@@ -367,6 +367,17 @@ export default function SettingsPage() {
 
       <SuggestForm />
 
+      {/* Same destination as the newsletter footer (nexus.config.json → newsletter.sponsorUrl). */}
+      <div className="card" id="sponsor">
+        <div className="section-head"><h2>Sponsor Nexus</h2></div>
+        <div className="hint" style={{ marginTop: 0 }}>
+          Put your business in front of NEXUS readers in the daily brief.
+        </div>
+        <a className="btn" href="https://orrery.arok.ai/s/nexus" target="_blank" rel="noopener">
+          Sponsor Nexus
+        </a>
+      </div>
+
       {admin ? (
         <div className="card">
           <div className="section-head"><h2>Admin</h2></div>
